@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <script>
+      window.__THEME__ = window.__THEME__ || undefined;
+    </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Conformal Sunrise</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--theme-bg, #000);
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+
+      canvas.dragging {
+        cursor: grabbing;
+      }
+
+      .ui {
+        position: fixed;
+        right: 14px;
+        bottom: 14px;
+        font: 12px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: var(--fg);
+        --fg: #f3efe6;
+        --panel: rgba(18, 14, 24, 0.62);
+        --line: rgba(255, 255, 255, 0.14);
+        --acc: #ffd95e;
+      }
+
+      .light .ui {
+        --fg: #1b1f2a;
+        --panel: rgba(255, 255, 255, 0.72);
+        --line: rgba(0, 0, 0, 0.12);
+        --acc: #c9761c;
+      }
+
+      .ui.hidden {
+        display: none;
+      }
+
+      .fab {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--fg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        margin-left: auto;
+      }
+
+      .fab svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      .panel {
+        width: 260px;
+        margin-bottom: 10px;
+        padding: 14px 14px 10px;
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        display: none;
+      }
+
+      .ui.open .panel {
+        display: block;
+      }
+
+      .panel h1 {
+        font-size: 13px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        margin-bottom: 10px;
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .panel h1 span {
+        font-weight: 400;
+        opacity: 0.6;
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: 74px 1fr 34px;
+        align-items: center;
+        gap: 8px;
+        margin: 7px 0;
+      }
+
+      .row label {
+        opacity: 0.78;
+      }
+
+      .row output {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.9;
+      }
+
+      input[type="range"] {
+        width: 100%;
+        accent-color: var(--acc);
+      }
+
+      select {
+        width: 100%;
+        grid-column: 2 / 4;
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 4px 6px;
+        font: inherit;
+      }
+
+      select option {
+        color: #111;
+      }
+
+      .toggles {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 10px 0 6px;
+      }
+
+      .chip {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 4px 10px;
+        background: transparent;
+        color: var(--fg);
+        font: inherit;
+        cursor: pointer;
+        opacity: 0.7;
+      }
+
+      .chip.on {
+        opacity: 1;
+        border-color: var(--acc);
+        box-shadow: inset 0 0 0 1px var(--acc);
+      }
+
+      .help {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        opacity: 0.6;
+        font-size: 11px;
+      }
+
+      .help b {
+        font-weight: 600;
+      }
+
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+        font: 12px system-ui, sans-serif;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.5s;
+      }
+
+      .toast.show {
+        opacity: 1;
+      }
+
+      .err {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #ccc;
+        font: 14px system-ui, sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+    </style>
+    <script>
+      (function () {
+        var theme = window.__THEME__;
+        if (!theme) {
+          try {
+            theme = localStorage.getItem('theme') || 'dark';
+          } catch (e) {
+            theme = 'dark';
+          }
+        }
+        document.documentElement.style.setProperty('--theme-bg', theme === 'dark' ? '#000' : '#e6ebef');
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+
+    <div class="ui" id="ui">
+      <div class="panel" id="panel">
+        <h1>Conformal Sunrise <span id="fps"></span></h1>
+
+        <div class="row">
+          <label>Map</label>
+          <select id="mode">
+            <option value="0">Droste spiral — log z</option>
+            <option value="1">Double spiral — log((z−a)/(z+a))</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label>Spiral arms</label>
+          <input id="arms" type="range" min="-6" max="6" step="1">
+          <output id="armsO"></output>
+        </div>
+
+        <div class="row">
+          <label>Per ring</label>
+          <input id="rings" type="range" min="3" max="24" step="1">
+          <output id="ringsO"></output>
+        </div>
+
+        <div class="row" id="sepRow">
+          <label>Pole gap</label>
+          <input id="sep" type="range" min="0.15" max="1.6" step="0.01">
+          <output id="sepO"></output>
+        </div>
+
+        <div class="row">
+          <label>Drift</label>
+          <input id="speed" type="range" min="-3" max="3" step="0.05">
+          <output id="speedO"></output>
+        </div>
+
+        <div class="row">
+          <label>Day length</label>
+          <input id="day" type="range" min="0" max="3" step="0.05">
+          <output id="dayO"></output>
+        </div>
+
+        <div class="row">
+          <label>Palette</label>
+          <select id="palette">
+            <option>Dawn</option>
+            <option>Synthwave</option>
+            <option>Woodblock</option>
+            <option>Arctic</option>
+          </select>
+        </div>
+
+        <div class="toggles">
+          <button class="chip" data-k="grid">Frames</button>
+          <button class="chip" data-k="vig">Vignette</button>
+          <button class="chip" data-k="ss">Supersample</button>
+          <button class="chip" data-k="paused">Pause</button>
+          <button class="chip" data-k="themeFlip">Light/Dark</button>
+        </div>
+
+        <div class="help">
+          <b>Drag</b> move · <b>Wheel/pinch</b> zoom · <b>Dbl-click</b> reset<br>
+          <b>←/→</b> arms · <b>↑/↓</b> per ring · <b>M</b> map · <b>P</b> palette · <b>Space</b> pause · <b>S</b> save PNG · <b>H</b> hide
+        </div>
+      </div>
+
+      <button class="fab" id="fab" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+          <circle cx="16" cy="6" r="2" />
+          <circle cx="10" cy="12" r="2" />
+          <circle cx="18" cy="18" r="2" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        const canvas = document.getElementById('c');
+        const gl = canvas.getContext('webgl2', {
+          antialias: false,
+          alpha: true,
+          premultipliedAlpha: true,
+        });
+
+        if (!gl) {
+          document.body.insertAdjacentHTML(
+            'beforeend',
+            '<div class="err">WebGL2 isn\'t available in this browser.</div>'
+          );
+          return;
+        }
+
+        const params = new URLSearchParams(location.search);
+        const embed = params.get('ui') === '0' || params.get('embed') === '1';
+
+        const st = {
+          mode: 0,
+          arms: 1,
+          rings: 9,
+          sep: 0.7,
+          speed: 1,
+          day: 1,
+          palette: 0,
+          grid: true,
+          vig: true,
+          ss: false,
+          paused: false,
+          themeFlip: false,
+          zoom: 0,
+          cx: 0,
+          cy: 0,
+        };
+
+        try {
+          Object.assign(st, JSON.parse(localStorage.getItem('conformal-sunrise') || '{}'));
+        } catch (e) {}
+
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          st.speed = Math.min(st.speed, 0.3);
+        }
+
+        const save = () => {
+          try {
+            localStorage.setItem('conformal-sunrise', JSON.stringify(st));
+          } catch (e) {}
+        };
+
+        const hostDark = () => {
+          if (typeof window.__THEME__ === 'string') {
+            return window.__THEME__ === 'dark';
+          }
+          const dt = document.documentElement.dataset.theme;
+          if (dt === 'dark' || dt === 'light') {
+            return dt === 'dark';
+          }
+          try {
+            const t = localStorage.getItem('theme');
+            if (t === 'dark') {
+              return true;
+            }
+            if (t === 'light') {
+              return false;
+            }
+          } catch (e) {}
+          return true;
+        };
+
+        new MutationObserver(() => syncUI()).observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        });
+
+        const isDark = () => hostDark() !== st.themeFlip;
+
+        const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+
+        const PALETTES = [
+          {
+            name: 'Dawn',
+            dark: ['#0c0a26', '#3a2068', '#f2732a', '#ff9d4d', '#1a1240', '#ffd85a', '#050310'],
+            light: ['#8f9cc4', '#c7b3e6', '#ffb27a', '#bfe0f5', '#7487b4', '#ffcf5c', '#1b1f2a'],
+          },
+          {
+            name: 'Synthwave',
+            dark: ['#0b0221', '#2d0b52', '#ff2a6d', '#8a2bb0', '#120330', '#ffd319', '#000000'],
+            light: ['#c9b6f5', '#f1c1ec', '#ff7ab6', '#ffe0f4', '#9a7ed6', '#ffcf4a', '#2a1040'],
+          },
+          {
+            name: 'Woodblock',
+            dark: ['#0e1828', '#1f3552', '#e8553a', '#d9c69c', '#14304b', '#e23b2e', '#0a0a0a'],
+            light: ['#aebbc6', '#e7d8bb', '#f0a07a', '#f3ead6', '#4f7a95', '#d9342b', '#1a1a1a'],
+          },
+          {
+            name: 'Arctic',
+            dark: ['#03111b', '#0e3340', '#6ff0c4', '#8fd0e2', '#05222d', '#fff4c4', '#000000'],
+            light: ['#bcd3df', '#dcebf0', '#9cecd0', '#f0faff', '#86b2c4', '#ffffff', '#0d2a36'],
+          },
+        ];
+
+        const VS = `#version 300 es
+in vec2 aPos;
+
+void main() {
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+        const FS = `#version 300 es
+precision highp float;
+
+out vec4 fragColor;
+
+uniform vec2 uRes, uCenter;
+uniform float uPixZ, uTime, uPhase, uArms, uRings, uSep, uGrid, uVig, uDay;
+uniform int uMode, uSS, uParMode;
+uniform vec3 uNight, uDawn, uGlow, uDayC, uSea, uSun, uInk;
+
+#define PI  3.14159265359
+#define TAU 6.28318530718
+
+float hash11(float n) {
+  return fract(sin(n * 91.3458) * 47453.5453);
+}
+
+vec2 rot(vec2 p, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+float smin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+float sdEll(vec2 p, vec2 r) {
+  float k0 = length(p / r);
+  float k1 = length(p / (r * r)) + 1e-6;
+  return k0 * (k0 - 1.0) / k1;
+}
+
+float fill(float d, float aa) {
+  return clamp(0.5 - d / aa, 0.0, 1.0);
+}
+
+vec3 mapQ(vec2 z) {
+  vec2 w;
+  float jw;
+
+  if (uMode == 0) {
+    float r = max(length(z), 1e-30);
+    w = vec2(log(r), atan(z.y, z.x));
+    jw = 1.0 / r;
+  } else {
+    vec2 a = vec2(uSep, 0.0);
+    vec2 z1 = z - a;
+    vec2 z2 = z + a;
+    float r1 = max(length(z1), 1e-30);
+    float r2 = max(length(z2), 1e-30);
+    w = vec2(log(r1 / r2), atan(z1.y, z1.x) - atan(z2.y, z2.x));
+    jw = 2.0 * uSep / (r1 * r2);
+  }
+
+  vec2 q = vec2(w.x * uRings + w.y * uArms, w.y * uRings - w.x * uArms) / TAU;
+  return vec3(q, jw * length(vec2(uArms, uRings)) / TAU);
+}
+
+vec3 shade(vec2 q, float aa) {
+  q.x += uPhase;
+  vec2 id = floor(q);
+  vec2 c = fract(q) - 0.5;
+
+  float par = uParMode == 0
+    ? mod(id.x + id.y, 2.0)
+    : uParMode == 1
+      ? mod(id.x, 2.0)
+      : mod(id.y, 2.0);
+  float key = id.x * uRings - id.y * uArms;
+  float h = hash11(key * 0.618034 + 0.37);
+
+  float detail = 1.0 - smoothstep(0.025, 0.085, aa);
+  vec3 avg = mix(mix(uDawn, uGlow, 0.3), uSea, 0.42);
+  if (aa > 0.6) {
+    return avg;
+  }
+
+  vec2 p = rot(c, 0.5 * PI);
+  float dir = 1.0;
+  if (par > 0.5) {
+    p.x = -p.x;
+    dir = -1.0;
+  }
+
+  float day = uTime * 0.22 * uDay + TAU * key / (uRings * 5.0) + 0.6;
+  float hs = sin(day);
+  float dawnK = smoothstep(-0.55, 0.15, hs);
+  float dayK = smoothstep(0.30, 0.95, hs);
+  float hz = -0.06;
+  vec2 sunC = vec2(-0.24 * cos(day), hz + 0.26 * hs + 0.01);
+
+  vec3 top = mix(mix(uNight, uDawn, dawnK), uDayC, dayK);
+  vec3 glow = uGlow * (0.3 + 0.7 * dawnK);
+  float up = clamp((p.y - hz) / 0.56, 0.0, 1.0);
+  vec3 col = mix(mix(top, glow, dawnK * (1.0 - 0.55 * dayK)), top, smoothstep(0.0, 0.9, up));
+  vec2 sd = p - sunC;
+  float sr = length(sd);
+  col += uGlow * 0.5 * exp(-sr * sr * 16.0) * dawnK;
+
+  vec2 sg = p * 9.0 + vec2(h * 7.0, 0.0);
+  vec2 si = floor(sg);
+  float sh = hash11(si.x * 17.13 + si.y * 3.71 + key * 0.131);
+  float star = smoothstep(0.09, 0.0, length(fract(sg) - 0.5 - (sh - 0.5) * 0.6)) * step(0.8, sh);
+  col += star * (1.0 - dawnK) * detail * (0.55 + 0.45 * sin(uTime * 3.0 + sh * 40.0)) * step(hz, p.y);
+
+  float ang = atan(sd.y, sd.x) + uTime * 0.18 * dir;
+  float seg = TAU / 12.0;
+  float ri = floor(ang / seg);
+  float a = mod(ang, seg) - 0.5 * seg;
+  float rlen = 0.2 + 0.08 * mod(ri, 2.0) + 0.015 * sin(uTime * 2.0 + ri);
+  float hw = 0.028 * (1.0 - smoothstep(0.14, rlen, sr)) + 0.002;
+  float rayD = max(abs(a) * sr - hw, sr - rlen);
+  vec3 rayC = mix(glow, uSun, 0.35);
+  col = mix(col, rayC, fill(rayD, aa) * 0.8 * smoothstep(-0.3, 0.1, hs));
+
+  for (int k = 0; k < 2; k++) {
+    float fk = float(k);
+    float cx = fract(h * (3.1 + fk) + uTime * (0.012 + 0.008 * fk) * dir) - 0.5;
+    vec2 cp = (p - vec2(cx * 1.3, hz + 0.2 + 0.13 * fk + 0.03 * h)) * vec2(1.0, 2.2);
+    float cd = length(cp - vec2(-0.05, 0.0)) - 0.06;
+    cd = smin(cd, length(cp - vec2(0.03, 0.03)) - 0.07, 0.04);
+    cd = smin(cd, length(cp - vec2(0.1, -0.005)) - 0.05, 0.04);
+    cd = max(cd, -cp.y - 0.035) / 2.2;
+    vec3 cc = mix(top * 1.35 + 0.05, mix(glow, uSun, 0.3), 0.45 * dawnK * (1.0 - dayK));
+    cc = mix(cc, glow * 1.1, smoothstep(0.02, -0.02, cp.y) * 0.5 * dawnK);
+    col = mix(col, cc, fill(cd, aa) * 0.92 * smoothstep(0.5, 0.36, abs(cx)) * (0.5 + 0.5 * dawnK));
+  }
+
+  float sunD = sr - 0.115;
+  float below = sunC.y - p.y;
+  float bands = fract(below * 24.0) - 0.5;
+  float gap = abs(bands) / 24.0 - max(0.0, below) * 0.11;
+  sunD = max(sunD, -gap * step(0.0, below) * detail * (1.0 - dayK));
+  vec3 sunCol = mix(mix(uGlow, uSun, 0.45), uSun * 1.08, smoothstep(-0.1, 0.6, hs));
+  col = mix(col, sunCol, fill(sunD, aa));
+  col = mix(col, uInk, fill(abs(sr - 0.115) - 0.005, aa) * 0.6 * detail);
+
+  float depth = clamp((hz - p.y) / 0.44, 0.0, 1.0);
+  vec3 sea = mix(mix(uSea, top * 0.8, 0.45), uSea * 0.6, depth);
+  sea += glow * 0.35 * (1.0 - depth) * (1.0 - depth) * dawnK;
+  float rx = p.x - sunC.x;
+  float w = 0.03 + 0.09 * depth;
+  float shim = sin(p.y * 110.0 + uTime * 2.6 * dir + sin(p.x * 23.0 + uTime) * 0.45)
+    + 0.35 * sin(p.x * 60.0 - uTime * 1.7);
+  float refl = exp(-rx * rx / (w * w)) * smoothstep(0.1, 0.7, shim) * (1.0 - 0.6 * depth);
+  sea = mix(sea, mix(glow, uSun, 0.5), refl * 0.95 * detail * smoothstep(-0.25, 0.1, hs));
+  sea *= 1.0 - 0.07 * detail * smoothstep(0.8, 1.0, sin(p.y * 70.0 + sin(p.x * 9.0 + uTime * 0.8) * 0.35));
+  col = mix(col, sea, fill(p.y - hz, aa));
+  col = mix(col, uInk, fill(abs(p.y - hz) - 0.004, aa) * 0.55);
+
+  if (uGrid > 0.5) {
+    float e = min(0.5 - abs(c.x), 0.5 - abs(c.y));
+    col = mix(col, uInk, fill(e - 0.013, aa) * 0.85);
+  }
+
+  return mix(col, avg, smoothstep(0.12, 0.6, aa));
+}
+
+void main() {
+  vec3 acc = vec3(0.0);
+  float n = 0.0;
+
+  for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 2; j++) {
+      if (i >= uSS || j >= uSS) {
+        continue;
+      }
+      vec2 off = (vec2(float(i), float(j)) + 0.5) / float(uSS) - 0.5;
+      vec2 z = (gl_FragCoord.xy + off - 0.5 * uRes - uCenter) * uPixZ;
+      vec3 m = mapQ(z);
+      acc += shade(m.xy, m.z * uPixZ / float(uSS));
+      n += 1.0;
+    }
+  }
+
+  vec3 col = acc / n;
+  float a = 1.0;
+  if (uVig > 0.5) {
+    vec2 v = gl_FragCoord.xy / uRes * 2.0 - 1.0;
+    a = smoothstep(1.5, 0.62, length(v));
+  }
+
+  fragColor = vec4(col * a, a);
+}`;
+
+        function compile(type, src) {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+            throw new Error(gl.getShaderInfoLog(s));
+          }
+          return s;
+        }
+
+        let prog;
+        try {
+          prog = gl.createProgram();
+          gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+          gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            throw new Error(gl.getProgramInfoLog(prog));
+          }
+        } catch (e) {
+          console.error(e);
+          document.body.insertAdjacentHTML(
+            'beforeend',
+            '<div class="err">Shader failed to compile — see console.</div>'
+          );
+          return;
+        }
+
+        gl.useProgram(prog);
+
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+        const aPos = gl.getAttribLocation(prog, 'aPos');
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+        const U = {};
+        [
+          'uRes',
+          'uCenter',
+          'uPixZ',
+          'uTime',
+          'uPhase',
+          'uArms',
+          'uRings',
+          'uSep',
+          'uGrid',
+          'uVig',
+          'uMode',
+          'uSS',
+          'uParMode',
+          'uNight',
+          'uDawn',
+          'uGlow',
+          'uDayC',
+          'uSea',
+          'uSun',
+          'uInk',
+          'uDay',
+        ].forEach((n) => {
+          U[n] = gl.getUniformLocation(prog, n);
+        });
+
+        let resScale = 1;
+        let dpr = 1;
+
+        function resize() {
+          dpr = Math.min(window.devicePixelRatio || 1, 2) * resScale;
+          const w = Math.max(1, Math.round(innerWidth * dpr));
+          const h = Math.max(1, Math.round(innerHeight * dpr));
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+          }
+        }
+
+        addEventListener('resize', resize);
+        resize();
+
+        const pointers = new Map();
+        let pinchDist = 0;
+
+        canvas.addEventListener('pointerdown', (e) => {
+          canvas.setPointerCapture(e.pointerId);
+          pointers.set(e.pointerId, [e.clientX, e.clientY]);
+          canvas.classList.add('dragging');
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+          const prev = pointers.get(e.pointerId);
+          if (!prev) {
+            return;
+          }
+          const cur = [e.clientX, e.clientY];
+          if (pointers.size === 1) {
+            st.cx += cur[0] - prev[0];
+            st.cy -= cur[1] - prev[1];
+          }
+          pointers.set(e.pointerId, cur);
+          if (pointers.size === 2) {
+            const [a, b] = [...pointers.values()];
+            const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+            if (pinchDist) {
+              st.zoom += Math.log(d / pinchDist);
+            }
+            pinchDist = d;
+          }
+        });
+
+        const up = (e) => {
+          pointers.delete(e.pointerId);
+          pinchDist = 0;
+          if (!pointers.size) {
+            canvas.classList.remove('dragging');
+            save();
+          }
+        };
+
+        canvas.addEventListener('pointerup', up);
+        canvas.addEventListener('pointercancel', up);
+
+        canvas.addEventListener(
+          'wheel',
+          (e) => {
+            e.preventDefault();
+            st.zoom -= e.deltaY * 0.0015;
+            save();
+          },
+          { passive: false }
+        );
+
+        canvas.addEventListener('dblclick', () => {
+          st.cx = 0;
+          st.cy = 0;
+          st.zoom = 0;
+          save();
+          toast('View reset');
+        });
+
+        const $ = (id) => document.getElementById(id);
+        const ui = $('ui');
+        if (embed) {
+          ui.classList.add('hidden');
+        }
+        $('fab').onclick = () => ui.classList.toggle('open');
+
+        function parMode() {
+          if ((Math.abs(st.arms) + st.rings) % 2 === 0) {
+            return 0;
+          }
+          return st.arms % 2 === 0 ? 1 : 2;
+        }
+
+        function syncUI() {
+          $('mode').value = st.mode;
+          $('arms').value = st.arms;
+          $('armsO').textContent = st.arms;
+          $('rings').value = st.rings;
+          $('ringsO').textContent = st.rings;
+          $('sep').value = st.sep;
+          $('sepO').textContent = (+st.sep).toFixed(2);
+          $('speed').value = st.speed;
+          $('speedO').textContent = (+st.speed).toFixed(2);
+          $('day').value = st.day;
+          $('dayO').textContent = (+st.day).toFixed(2);
+          $('palette').value = PALETTES[st.palette].name;
+          $('sepRow').style.display = st.mode == 1 ? '' : 'none';
+
+          document.querySelectorAll('.chip').forEach((c) => {
+            c.classList.toggle('on', !!st[c.dataset.k]);
+          });
+          document.documentElement.classList.toggle('light', !isDark());
+        }
+
+        const bind = (id, key, parse = Number) => {
+          $(id).addEventListener('input', (e) => {
+            st[key] = parse(e.target.value);
+            syncUI();
+            save();
+          });
+        };
+
+        bind('mode', 'mode');
+        bind('arms', 'arms');
+        bind('rings', 'rings');
+        bind('sep', 'sep');
+        bind('speed', 'speed');
+        bind('day', 'day');
+
+        $('palette').addEventListener('input', (e) => {
+          st.palette = PALETTES.findIndex((p) => p.name === e.target.value);
+          syncUI();
+          save();
+        });
+
+        document.querySelectorAll('.chip').forEach((c) => {
+          c.onclick = () => {
+            st[c.dataset.k] = !st[c.dataset.k];
+            syncUI();
+            save();
+          };
+        });
+
+        let saveShot = false;
+
+        addEventListener('keydown', (e) => {
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') {
+            return;
+          }
+          const k = e.key;
+          if (k === ' ') {
+            st.paused = !st.paused;
+            e.preventDefault();
+          } else if (k === 'ArrowLeft') {
+            st.arms = Math.max(-6, st.arms - 1);
+          } else if (k === 'ArrowRight') {
+            st.arms = Math.min(6, st.arms + 1);
+          } else if (k === 'ArrowUp') {
+            st.rings = Math.min(24, st.rings + 1);
+          } else if (k === 'ArrowDown') {
+            st.rings = Math.max(3, st.rings - 1);
+          } else if (k === 'm' || k === 'M') {
+            st.mode = st.mode ? 0 : 1;
+          } else if (k === 'p' || k === 'P') {
+            st.palette = (st.palette + 1) % PALETTES.length;
+          } else if (k === 'h' || k === 'H') {
+            ui.classList.toggle('hidden');
+            return;
+          } else if (k === 's' || k === 'S') {
+            saveShot = true;
+            return;
+          } else {
+            return;
+          }
+          syncUI();
+          save();
+        });
+
+        addEventListener('storage', (e) => {
+          if (e.key === 'theme') {
+            syncUI();
+          }
+        });
+
+        const toastEl = $('toast');
+        let toastT;
+
+        function toast(msg) {
+          toastEl.textContent = msg;
+          toastEl.classList.add('show');
+          clearTimeout(toastT);
+          toastT = setTimeout(() => toastEl.classList.remove('show'), 1600);
+        }
+
+        syncUI();
+        if (!embed) {
+          toast('Drag · scroll to zoom · H hides controls');
+        }
+
+        let time = 0;
+        let phase = 0;
+        let last = performance.now();
+        let ema = 16.7;
+        let slowFrames = 0;
+        let fastFrames = 0;
+        let fpsAcc = 0;
+        let fpsN = 0;
+        let fpsT = 0;
+
+        function frame(now) {
+          requestAnimationFrame(frame);
+
+          const dt = Math.min(0.1, (now - last) / 1000);
+          last = now;
+
+          ema = ema * 0.94 + dt * 1000 * 0.06;
+          if (ema > 24) {
+            if (++slowFrames > 45 && resScale > 0.5) {
+              resScale = Math.max(0.5, resScale * 0.85);
+              slowFrames = 0;
+              resize();
+            }
+          } else {
+            slowFrames = 0;
+          }
+
+          if (ema < 17.5) {
+            if (++fastFrames > 180 && resScale < 1) {
+              resScale = Math.min(1, resScale * 1.12);
+              fastFrames = 0;
+              resize();
+            }
+          } else {
+            fastFrames = 0;
+          }
+
+          fpsAcc += dt;
+          fpsN++;
+          if (now - fpsT > 500) {
+            $('fps').textContent = Math.round(fpsN / fpsAcc) + ' fps';
+            fpsAcc = 0;
+            fpsN = 0;
+            fpsT = now;
+          }
+
+          if (!st.paused) {
+            time += dt;
+            phase = (phase + dt * 0.22 * st.speed) % 1024;
+          }
+
+          const dark = isDark();
+          const pal = PALETTES[st.palette][dark ? 'dark' : 'light'].map(hex);
+          const W = canvas.width;
+          const H = canvas.height;
+
+          gl.viewport(0, 0, W, H);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.uniform2f(U.uRes, W, H);
+          gl.uniform2f(U.uCenter, st.cx * dpr, st.cy * dpr);
+          gl.uniform1f(U.uPixZ, Math.exp(-st.zoom) / (0.5 * H));
+          gl.uniform1f(U.uTime, time);
+          gl.uniform1f(U.uPhase, phase);
+          gl.uniform1f(U.uArms, st.arms);
+          gl.uniform1f(U.uRings, st.rings);
+          gl.uniform1f(U.uSep, st.sep);
+          gl.uniform1f(U.uGrid, st.grid ? 1 : 0);
+          gl.uniform1f(U.uVig, st.vig ? 1 : 0);
+          gl.uniform1i(U.uMode, +st.mode);
+          gl.uniform1i(U.uSS, st.ss ? 2 : 1);
+          gl.uniform1i(U.uParMode, parMode());
+          ['uNight', 'uDawn', 'uGlow', 'uDayC', 'uSea', 'uSun', 'uInk'].forEach((n, i) => {
+            gl.uniform3fv(U[n], pal[i]);
+          });
+          gl.uniform1f(U.uDay, st.day);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          if (saveShot) {
+            saveShot = false;
+            canvas.toBlob((b) => {
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(b);
+              a.download = 'conformal-sunrise.png';
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            });
+            toast('Saved PNG');
+          }
+        }
+
+        requestAnimationFrame(frame);
+      })();
+    </script>
+  </body>
+</html>
